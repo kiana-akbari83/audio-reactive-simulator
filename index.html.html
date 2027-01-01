@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Audio-Reactive Visual System | System Simulation</title>
+<style>
+:root{--bg:#08111f;--panel:#101d30;--panel2:#0b1728;--line:#233a58;--cyan:#35d8ff;--violet:#a78bfa;--pink:#ff65b5;--text:#eaf3ff;--muted:#9db0c9;--green:#56e0a2}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at 50% -20%,#17385a 0%,#08111f 55%);color:var(--text);font:14px/1.45 Inter,Segoe UI,Arial,sans-serif}
+main{max-width:1240px;margin:auto;padding:24px}.head{display:flex;justify-content:space-between;align-items:center;gap:16px;margin-bottom:18px}.head h1{font-size:clamp(21px,3vw,30px);margin:0}.sub{color:var(--muted);margin-top:5px}.pill{border:1px solid #28684f;color:var(--green);padding:7px 12px;border-radius:99px;font-size:12px;white-space:nowrap}
+.grid{display:grid;grid-template-columns:1.05fr 1fr;gap:16px}.panel{background:linear-gradient(160deg,#13243a,#0d192b);border:1px solid var(--line);border-radius:16px;padding:16px;box-shadow:0 12px 35px #0003}.panel h2{font-size:15px;margin:0 0 12px}.arch{display:grid;grid-template-columns:1fr 42px 1fr 42px 1fr 42px 1fr;align-items:center;gap:5px;margin-bottom:16px}.node{min-height:92px;border:1px solid #2a4768;background:#0a1728;border-radius:12px;padding:10px;text-align:center;display:flex;flex-direction:column;justify-content:center}.node b{font-size:13px}.node small{color:var(--muted);font-size:11px;margin-top:5px}.node .chip{font-size:24px;margin-bottom:4px}.arrow{text-align:center;color:var(--cyan);font-size:22px}
+.controls{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}.btn{border:1px solid #315477;background:#132944;color:var(--text);border-radius:9px;padding:9px 12px;cursor:pointer}.btn:hover{border-color:var(--cyan)}.btn.primary{background:#07506b;border-color:#1784a7}.btn:disabled{opacity:.45;cursor:not-allowed}input[type=file]{max-width:100%;color:var(--muted)}input[type=range]{width:100%;accent-color:var(--cyan)}.status{color:var(--muted);font-size:12px;min-height:18px}
+.display{background:#030914;border:8px solid #28394e;border-radius:13px;padding:13px;min-height:320px;position:relative;overflow:hidden}.display:before{content:"TFT • 480 × 272 • VISUAL OUTPUT";display:block;color:#7896b7;font-size:10px;letter-spacing:1.5px;margin-bottom:8px}.display canvas{width:100%;height:260px;display:block}.displayFooter{display:flex;justify-content:space-between;color:#8da9c9;font-size:11px;margin-top:7px}
+.bandgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:8px;margin-top:12px}.band{background:#0a1728;border:1px solid #213a56;border-radius:9px;padding:8px 5px;text-align:center}.band .val{font-size:15px;font-weight:700}.band small{font-size:10px;color:var(--muted)}.meter{height:76px;display:flex;align-items:end;background:#06101d;border-radius:6px;margin:7px 0;overflow:hidden}.fill{width:100%;height:0;background:linear-gradient(0deg,#08b8ee,#8c72ff,#ff64b5);border-radius:5px 5px 0 0;transition:height .09s}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.stat{background:#0a1728;border:1px solid #203a58;border-radius:10px;padding:10px}.stat small{display:block;color:var(--muted)}.stat strong{font-size:19px}
+.sliders{display:grid;grid-template-columns:repeat(2,1fr);gap:8px}.sliderrow{background:#0a1728;border:1px solid #203a58;border-radius:9px;padding:8px 10px}.sliderrow label{display:flex;justify-content:space-between;font-size:12px}.wide{grid-column:1/-1}.note{color:var(--muted);font-size:12px;margin-top:12px}.foot{color:#8298b4;font-size:11px;margin:16px 2px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}.arch{grid-template-columns:1fr;gap:7px}.arrow{transform:rotate(90deg)}.node{min-height:68px}.bandgrid{grid-template-columns:repeat(4,1fr)}}
+</style>
+</head>
+<body>
+<main>
+  <div class="head"><div><h1>A Hardware-Based Music-Reactive Visual System</h1><div class="sub">System-level interactive simulation • MSGEQ7 → STM32F103C8T6 → FT813 → TFT</div></div><div class="pill" id="runState">● READY</div></div>
+  <section class="panel">
+    <h2>Complete system architecture</h2>
+    <div class="arch">
+      <div class="node"><div class="chip">♫</div><b>Audio Input</b><small>Music file / microphone / test signal</small></div><div class="arrow">→</div>
+      <div class="node"><div class="chip">〰</div><b>MSGEQ7</b><small>7 analog frequency-band outputs, multiplexed</small></div><div class="arrow">→</div>
+      <div class="node"><div class="chip">▦</div><b>STM32F103C8T6</b><small>ADC sampling • normalization • smoothing</small></div><div class="arrow">→</div>
+      <div class="node"><div class="chip">▣</div><b>FT813 + TFT</b><small>Graphics engine • dynamic visual output</small></div>
+    </div>
+    <div class="status" id="signalStatus">Signal path is idle. Choose a music file, start the microphone, or use the test signal.</div>
+  </section>
+
+  <div class="grid" style="margin-top:16px">
+    <section class="panel">
+      <h2>1. Audio input and MSGEQ7 band levels</h2>
+      <div class="controls">
+        <button class="btn primary" id="micBtn">Use microphone</button>
+        <button class="btn" id="testBtn">Start test signal</button>
+        <button class="btn" id="stopBtn">Stop</button>
+      </div>
+      <div style="margin:7px 0"><input type="file" id="audioFile" accept="audio/*"></div>
+      <audio id="player" controls style="width:100%;margin:8px 0"></audio>
+      <div class="bandgrid" id="bands"></div>
+      <div class="stats">
+        <div class="stat"><small>Bass energy</small><strong id="bassVal">0%</strong></div>
+        <div class="stat"><small>Mid energy</small><strong id="midVal">0%</strong></div>
+        <div class="stat"><small>Treble energy</small><strong id="trebleVal">0%</strong></div>
+      </div>
+      <p class="note">The browser analyzes the incoming audio spectrum and maps it to seven MSGEQ7-like bands. The original MSGEQ7 performs this band filtering in analog hardware.</p>
+    </section>
+
+    <section class="panel">
+      <h2>2. FT813 graphics stage / TFT output</h2>
+      <div class="display">
+        <canvas id="screen" width="960" height="520"></canvas>
+        <div class="displayFooter"><span>FT813 DISPLAY-LIST CONCEPT</span><span id="modeLabel">SPECTRUM VIEW</span></div>
+      </div>
+      <div class="controls">
+        <button class="btn primary mode" data-mode="showcase" aria-pressed="true">✨ Auto showcase</button>
+        <button class="btn mode" data-mode="bars">Spectrum</button>
+        <button class="btn mode" data-mode="pulse">Pulse rings</button>
+        <button class="btn mode" data-mode="wave">Waves</button>
+        <button class="btn mode" data-mode="particles">Particles</button>
+        <button class="btn mode" data-mode="kaleido">Kaleidoscope</button>
+        <button class="btn mode" data-mode="tunnel">3D tunnel</button>
+        <button class="btn mode" data-mode="orbit">Orbit geometry</button>
+        <button class="btn mode" data-mode="tiles">Color matrix</button>
+        <button class="btn mode" data-mode="spiral">Neon spiral</button>
+        <button class="btn mode" data-mode="aurora">Aurora field</button>
+        <button class="btn mode" data-mode="shards">Glass shards</button>
+      </div>
+      <div class="status" id="visualStatus">Auto Showcase is running. Select any effect button to switch to it; select Auto Showcase again to resume automatic rotation.</div>
+    </section>
+
+    <section class="panel wide">
+      <h2>3. STM32 processing controls (system model)</h2>
+      <div class="sliders">
+        <div class="sliderrow"><label>Noise floor <b id="nfText">2</b></label><input id="noise" type="range" min="0" max="30" value="2"></div>
+        <div class="sliderrow"><label>Smoothing factor <b id="smoothText">0.25</b></label><input id="smooth" type="range" min="5" max="90" value="25"></div>
+        <div class="sliderrow"><label>Visual sensitivity <b id="gainText">1.00×</b></label><input id="gain" type="range" min="50" max="200" value="100"></div>
+        <div class="sliderrow"><label>Peak hold <b id="peakText">On</b></label><input id="peak" type="checkbox" checked style="width:20px;height:20px;accent-color:var(--cyan)"></div>
+      </div>
+      <div class="controls"><button class="btn" id="bassPreset">Bass-dominant demo</button><button class="btn" id="midPreset">Mid-dominant demo</button><button class="btn" id="treblePreset">Treble-dominant demo</button><button class="btn" id="resetPreset">Reset processing</button></div>
+      <p class="note">The STM32 block models ADC readings, noise-floor subtraction, normalization and exponential smoothing. In a physical build, MSGEQ7 OUT must be conditioned so the STM32 ADC input remains within its permitted voltage range.</p>
+    </section>
+  </div>
+  <div class="foot">Educational system-level simulation. Not a SPICE model and not a cycle-accurate emulation of MSGEQ7, STM32 silicon, FT813 or the exact Winstar panel. The FT813 and panel are represented functionally; the audio-to-visual signal flow and processing response are interactive.</div>
+</main>
+<script>
+const names=['63 Hz','160 Hz','400 Hz','1 kHz','2.5 kHz','6.25 kHz','16 kHz'];
+const bandsEl=document.getElementById('bands');
+names.forEach((n,i)=>{const d=document.createElement('div');d.className='band';d.innerHTML=`<small>${n}</small><div class="meter"><div class="fill" id="fill${i}"></div></div><div class="val" id="v${i}">0%</div>`;bandsEl.appendChild(d)});
+const canvas=document.getElementById('screen'),ctx=canvas.getContext('2d');
+const player=document.getElementById('player');
+let audioCtx=null, analyser=null, source=null, stream=null, raf=null, testOsc=[], testGain=null, mode='bars', raw=Array(7).fill(0), filtered=Array(7).fill(0), peaks=Array(7).fill(0), manual=null, testStart=0;
+const $=id=>document.getElementById(id);
+function setStatus(t){$('signalStatus').textContent=t}
+function setRunning(v){$('runState').textContent=v?'● RUNNING':'● READY';$('runState').style.color=v?'#56e0a2':'#9db0c9';}
+function initAudio(){if(!audioCtx)audioCtx=new (window.AudioContext||window.webkitAudioContext)();return audioCtx}
+function attachAnalyser(node){const ac=initAudio();if(source){try{source.disconnect()}catch(e){}}analyser=ac.createAnalyser();analyser.fftSize=8192;analyser.smoothingTimeConstant=.35;node.connect(analyser);source=node;setRunning(true);if(!raf)loop()}
+function stopAll(){if(raf)cancelAnimationFrame(raf);raf=null;if(stream)stream.getTracks().forEach(t=>t.stop());stream=null;testOsc.forEach(o=>{try{o.stop()}catch(e){}});testOsc=[];if(testGain){try{testGain.disconnect()}catch(e){}}testGain=null;manual=null;analyser=null;source=null;player.pause();setRunning(false);setStatus('Stopped. Select another input source to continue.')}
+$('micBtn').onclick=async()=>{try{stopAll();const ac=initAudio();const s=await navigator.mediaDevices.getUserMedia({audio:true});stream=s;attachAnalyser(ac.createMediaStreamSource(s));setStatus('Microphone active. Audio is being analyzed locally in your browser.')}catch(e){setStatus('Microphone unavailable or permission denied. Try a music file or test signal.')}};
+$('testBtn').onclick=()=>{stopAll();const ac=initAudio();testGain=ac.createGain();testGain.gain.value=.12;testGain.connect(ac.destination);[90,220,440,1000,2600,6200,12000].forEach((f,i)=>{const o=ac.createOscillator(),g=ac.createGain();o.type='sine';o.frequency.value=f;g.gain.value=i===0?.65:.22;o.connect(g);g.connect(testGain);o.start();testOsc.push(o)});attachAnalyser(testGain);setStatus('Test tones active: seven frequencies are mixed to demonstrate the seven-band response.')};
+$('stopBtn').onclick=stopAll;
+$('audioFile').onchange=async e=>{const f=e.target.files[0];if(!f)return;stopAll();player.src=URL.createObjectURL(f);await player.play().catch(()=>{});const ac=initAudio();const node=ac.createMediaElementSource(player);node.connect(ac.destination);attachAnalyser(node);player.onended=()=>{setRunning(false);setStatus('Audio playback finished.')};setStatus('Music file is playing and being analyzed.')};
+player.onplay=()=>{if(!analyser){try{const node=initAudio().createMediaElementSource(player);node.connect(audioCtx.destination);attachAnalyser(node)}catch(e){}}};
+function readBands(){
+ if(manual){raw=manual.slice();return}
+ if(!analyser){raw=raw.map(v=>v*.94);return}
+ const data=new Float32Array(analyser.frequencyBinCount);analyser.getFloatFrequencyData(data);
+ const sr=audioCtx.sampleRate,ny=sr/2;
+ const ranges=[[40,100],[100,250],[250,600],[600,1500],[1500,4000],[4000,9000],[9000,Math.min(18000,ny)]];
+ // Use band energy in dB and map a practical audio range (-82 to -24 dB) to 0..100.
+ // The previous linear-amplitude average was too small, so the default noise floor
+ // suppressed almost every band to zero.
+ raw=ranges.map(([lo,hi])=>{
+   const vals=[];
+   for(let i=1;i<data.length;i++){
+     const f=i*ny/data.length, a=data[i];
+     if(f>=lo&&f<hi&&Number.isFinite(a)&&a>-120) vals.push(a);
+   }
+   if(!vals.length) return 0;
+   vals.sort((a,b)=>b-a);
+   const count=Math.max(1,Math.ceil(vals.length*0.30));
+   const level=vals.slice(0,count).reduce((x,y)=>x+y,0)/count;
+   return Math.max(0,Math.min(100,(level+82)*(100/58)));
+ });
+}
+function process(){
+ const nf=+$('noise').value,alpha=+$('smooth').value/100,gain=+$('gain').value/100;
+ filtered=raw.map((v,i)=>{let corrected=Math.max(0,v-nf);let norm=Math.min(100,corrected*gain);return filtered[i]+alpha*(norm-filtered[i])});
+ if($('peak').checked)peaks=peaks.map((p,i)=>Math.max(filtered[i],p-.35));else peaks=filtered.slice();
+}
+function draw(){
+ const W=canvas.width,H=canvas.height,t=performance.now()/1000;
+ ctx.clearRect(0,0,W,H);
+ const bg=ctx.createLinearGradient(0,0,W,H);bg.addColorStop(0,'#06152a');bg.addColorStop(.55,'#100c2b');bg.addColorStop(1,'#071b2a');ctx.fillStyle=bg;ctx.fillRect(0,0,W,H);
+ const C=['#25d9ff','#31b9ff','#548cff','#9874ff','#c56bff','#f16ac8','#ff729c'];
+ const bass=(filtered[0]+filtered[1])/2,mid=(filtered[2]+filtered[3]+filtered[4])/3,tre=(filtered[5]+filtered[6])/2,avg=filtered.reduce((a,b)=>a+b,0)/7;
+ let scene=mode;
+ if(mode==='showcase')scene=['bars','pulse','wave','particles','kaleido','tunnel','orbit','tiles','spiral','aurora','shards'][Math.floor(t/6)%11];
+ $('modeLabel').textContent=(mode==='showcase'?'AUTO SHOWCASE • ':'')+scene.toUpperCase()+' VIEW';
+ for(let i=0;i<30;i++){let x=(i*173+t*(8+i%5)*8)%W,y=(i*97)%H;ctx.fillStyle='rgba(120,190,255,.2)';ctx.fillRect(x,y,2,2)}
+ if(scene==='bars'){
+  ctx.fillStyle='#9eb7d5';ctx.font='20px Segoe UI';ctx.fillText('LIVE 7-BAND FREQUENCY SPECTRUM',32,38);
+  filtered.forEach((v,i)=>{let x=55+i*128,w=78,h=v*3.25,y=440-h,g=ctx.createLinearGradient(0,y,0,440);g.addColorStop(0,C[i]);g.addColorStop(1,'#172d54');ctx.fillStyle=g;ctx.fillRect(x,y,w,h);ctx.fillStyle='#d6e8ff';ctx.font='19px Segoe UI';ctx.textAlign='center';ctx.fillText(names[i],x+w/2,478);if($('peak').checked){ctx.fillStyle='#fff';ctx.fillRect(x,440-peaks[i]*3.25-3,w,3)}});ctx.textAlign='left';
+ }else if(scene==='pulse'){
+  for(let j=0;j<9;j++){let v=[bass,mid,tre,avg,bass,mid,tre,avg,bass][j];ctx.beginPath();ctx.arc(W/2,H/2,22+j*22+v*.8+Math.sin(t*5)*bass*.12,0,Math.PI*2);ctx.strokeStyle=C[j%7];ctx.lineWidth=3+v/35;ctx.globalAlpha=.38+j*.065;ctx.stroke()}ctx.globalAlpha=1;
+ }else if(scene==='wave'){
+  filtered.forEach((v,i)=>{ctx.beginPath();for(let x=0;x<=W;x+=5){let y=260+Math.sin(x*.012+i*.8+t*(1.2+i*.12))*(12+v*1.45);if(x===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.strokeStyle=C[i];ctx.lineWidth=3;ctx.globalAlpha=.8;ctx.stroke()});ctx.globalAlpha=1;
+ }else if(scene==='particles'){
+  const count=100+Math.round(avg);for(let i=0;i<count;i++){let band=i%7,ang=i*2.399+t*(.2+band*.03),r=(35+(i*37+t*(18+tre*.7))%(190+bass));let x=W/2+Math.cos(ang)*r,y=H/2+Math.sin(ang)*r*.58,size=1.5+filtered[band]*.055;ctx.beginPath();ctx.arc(x,y,size,0,Math.PI*2);ctx.fillStyle=C[band];ctx.globalAlpha=.45+.45*((Math.sin(t*2+i)+1)/2);ctx.fill()}ctx.globalAlpha=1;
+ }else if(scene==='kaleido'){
+  // Deliberately lightweight: one bounded path per sector, no expensive shadow effects.
+  ctx.save();ctx.translate(W/2,H/2);const sectors=10,petals=7;
+  for(let k=0;k<sectors;k++){ctx.beginPath();for(let j=0;j<=petals*2;j++){let ang=k*Math.PI*2/sectors+t*.12+j*Math.PI/petals,band=(j+k)%7,r=55+(j%2?0:100)+filtered[band]*.7;let x=Math.cos(ang)*r,y=Math.sin(ang)*r*.72;if(j===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.closePath();ctx.strokeStyle=C[k%7];ctx.lineWidth=2+tre/70;ctx.globalAlpha=.65;ctx.stroke();ctx.fillStyle=C[(k+3)%7];ctx.globalAlpha=.04+mid/2500;ctx.fill()}ctx.globalAlpha=1;ctx.restore();
+ }else if(scene==='tunnel'){
+  ctx.save();ctx.translate(W/2,H/2);for(let j=0;j<15;j++){let z=(j/15+t*.12)%1,sc=.12+z*1.2+bass*.001;ctx.save();ctx.rotate(t*.12+j*.08);ctx.scale(sc,sc);ctx.strokeStyle=C[j%7];ctx.globalAlpha=.25+z*.65;ctx.lineWidth=3;ctx.strokeRect(-190,-110,380,220);ctx.restore()}ctx.restore();ctx.globalAlpha=1;
+ }else if(scene==='orbit'){
+  ctx.save();ctx.translate(W/2,H/2);for(let i=0;i<7;i++){let v=filtered[i],ang=t*(.25+i*.055)+i*Math.PI*2/7,rx=90+v*1.2,ry=50+v*.7,x=Math.cos(ang)*rx,y=Math.sin(ang)*ry;ctx.beginPath();ctx.ellipse(0,0,rx+35,ry+30,ang*.2,0,Math.PI*2);ctx.strokeStyle=C[i];ctx.globalAlpha=.45;ctx.stroke();ctx.beginPath();ctx.arc(x,y,7+v*.1,0,Math.PI*2);ctx.fillStyle=C[i];ctx.fill()}ctx.restore();ctx.globalAlpha=1;
+ }else if(scene==='tiles'){
+  const cols=14,rows=7,cw=(W-100)/cols,ch=(H-120)/rows;for(let y=0;y<rows;y++)for(let x=0;x<cols;x++){let band=(x+y*2)%7,v=filtered[band],pulse=(Math.sin(t*2+x*.5+y*.7)+1)/2,w=12+v*.75+pulse*12,h=10+v*.58+pulse*9;ctx.fillStyle=C[band];ctx.globalAlpha=.2+v/130;ctx.fillRect(50+x*cw+(cw-w)/2,65+y*ch+(ch-h)/2,w,h)}ctx.globalAlpha=1;
+ }else if(scene==='spiral'){
+  ctx.save();ctx.translate(W/2,H/2);for(let arm=0;arm<7;arm++){ctx.beginPath();for(let q=0;q<180;q++){let u=q/179,ang=u*Math.PI*7+t*.25+arm*Math.PI*2/7,r=10+u*(180+filtered[arm]*.5),x=Math.cos(ang)*r,y=Math.sin(ang)*r*.62;if(q===0)ctx.moveTo(x,y);else ctx.lineTo(x,y)}ctx.strokeStyle=C[arm];ctx.lineWidth=2+filtered[arm]/45;ctx.globalAlpha=.8;ctx.stroke()}ctx.restore();ctx.globalAlpha=1;
+ }else if(scene==='aurora'){
+  for(let layer=0;layer<7;layer++){ctx.beginPath();ctx.moveTo(0,H);for(let x=0;x<=W;x+=10){let y=H*.48+Math.sin(x*.006+layer*.7+t*(.4+layer*.07))*(28+filtered[layer]*.8);ctx.lineTo(x,y+layer*13)}ctx.lineTo(W,H);ctx.closePath();ctx.fillStyle=C[layer];ctx.globalAlpha=.12+filtered[layer]/550;ctx.fill()}ctx.globalAlpha=1;
+ }else if(scene==='shards'){
+  for(let i=0;i<30;i++){let band=i%7,v=filtered[band],x=(i*137+t*(12+band*5))%(W+100)-50,y=(i*83+Math.sin(t+i)*v*.5)%(H-80)+35,size=12+v*.4+(i%4)*5;ctx.save();ctx.translate(x,y);ctx.rotate(t*(.18+band*.035)+i);ctx.beginPath();ctx.moveTo(0,-size);ctx.lineTo(size*.55,size*.7);ctx.lineTo(-size*.7,size*.35);ctx.closePath();ctx.fillStyle=C[band];ctx.globalAlpha=.18+v/180;ctx.fill();ctx.strokeStyle=C[band];ctx.globalAlpha=.7;ctx.stroke();ctx.restore()}ctx.globalAlpha=1;
+ }
+ ctx.globalAlpha=1;ctx.fillStyle='#eaf3ff';ctx.font='20px Segoe UI';ctx.fillText(scene.toUpperCase()+' • AUDIO REACTIVE VISUAL',32,38);ctx.fillStyle='#9db0c9';ctx.font='15px Segoe UI';ctx.fillText('STM32 processed values → FT813 graphics output',32,510);
+}
+function updateUI(){
+ filtered.forEach((v,i)=>{$('fill'+i).style.height=Math.max(0,Math.min(100,v))+'%';$('v'+i).textContent=Math.round(v)+'%'});
+ const avg=a=>a.reduce((x,y)=>x+y,0)/a.length;
+ $('bassVal').textContent=Math.round(avg(filtered.slice(0,2)))+'%';$('midVal').textContent=Math.round(avg(filtered.slice(2,5)))+'%';$('trebleVal').textContent=Math.round(avg(filtered.slice(5,7)))+'%';
+}
+function loop(){readBands();process();updateUI();draw();raf=requestAnimationFrame(loop)}
+document.querySelectorAll('.mode').forEach(b=>b.onclick=()=>{
+ const requested=b.dataset.mode;
+ // Auto Showcase is a toggle. Choosing any individual effect exits auto mode.
+ if(requested==='showcase') mode=(mode==='showcase'?'bars':'showcase');
+ else mode=requested;
+ document.querySelectorAll('.mode').forEach(x=>{
+   const active=(x.dataset.mode===mode);
+   x.classList.toggle('primary',active);
+   x.setAttribute('aria-pressed',String(active));
+ });
+ $('visualStatus').textContent=mode==='showcase'
+   ? 'Auto Showcase is running. All effect buttons remain available; choose one at any time to preview it manually.'
+   : mode==='bars' && requested==='showcase'
+     ? 'Auto Showcase paused. Spectrum view selected.'
+     : 'Manual effect selected: '+b.textContent.trim()+'. Auto Showcase is paused.';
+});
+$('noise').oninput=e=>$('nfText').textContent=e.target.value;
+$('smooth').oninput=e=>$('smoothText').textContent=(e.target.value/100).toFixed(2);
+$('gain').oninput=e=>$('gainText').textContent=(e.target.value/100).toFixed(2)+'×';
+$('peak').onchange=e=>$('peakText').textContent=e.target.checked?'On':'Off';
+function preset(which){stopAll();const arr=which==='bass'?[90,82,25,12,8,4,2]:which==='mid'?[12,20,75,92,78,20,8]:[3,7,12,20,55,92,85];manual=arr;setRunning(true);setStatus('Preset signal selected. Simulated MSGEQ7 band outputs are being processed by the STM32 model.');if(!raf)loop()}
+$('bassPreset').onclick=()=>preset('bass');$('midPreset').onclick=()=>preset('mid');$('treblePreset').onclick=()=>preset('treble');
+$('resetPreset').onclick=()=>{manual=null;filtered.fill(0);raw.fill(0);peaks.fill(0);setRunning(false);setStatus('Processing settings retained. Select an audio source or preset.')};
+draw();updateUI();
+</script>
+</body>
+</html>
